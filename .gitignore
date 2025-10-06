@@ -1,0 +1,11 @@
+/phase-1/node_modules
+/backend_old
+/backend/storage/inspections
+/.vscode
+/backend/media
+/SUPERVISOR-SOURCE-PACKAGE
+SUPERVISOR-SOURCE-PACKAGE.zip
+create-zip-package.bat
+*.zip
+/Transformer anomaly
+/backend/Transformer anomaly/dataset
