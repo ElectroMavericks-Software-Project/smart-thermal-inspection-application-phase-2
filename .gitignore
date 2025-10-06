@@ -9,3 +9,4 @@ create-zip-package.bat
 *.zip
 /Transformer anomaly
 /backend/Transformer anomaly/dataset
+/model/data
