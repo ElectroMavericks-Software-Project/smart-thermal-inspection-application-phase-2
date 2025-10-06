@@ -1,161 +1,205 @@
 """
 YOLOv8 Prediction Script for Electrical Fault Detection
-Use this script to make predictions on new images using your trained model.
+- Runs inference on a single image or a folder
+- Optionally saves annotated images
+- Optionally writes per-image JSON detection metadata
 """
 
 from ultralytics import YOLO
-import cv2
 from pathlib import Path
 import argparse
+import json
+import time
 
-# Class names
-CLASS_NAMES = [
-    'Full wire overload',
-    'Loose Joint - Faulty', 
-    'Loose Joint - Potential',
-    'Point Overload - Faulty',
-    'normal'
-]
 
-def predict_image(model_path, image_path, conf_threshold=0.25, save_results=True):
+def _to_float_list(x):
+    return [float(v) for v in x]
+
+
+def _export_json(results, out_dir: Path):
     """
-    Make predictions on a single image
-    
-    Args:
-        model_path: Path to the trained model (.pt file)
-        image_path: Path to the image to predict
-        conf_threshold: Confidence threshold for predictions
-        save_results: Whether to save annotated images
+    Write one JSON file per input image with detections and metadata.
     """
-    
-    print("=" * 60)
-    print("YOLOv8 Electrical Fault Detection - Prediction")
-    print("=" * 60)
-    
-    # Load the trained model
-    print(f"\nLoading model from: {model_path}")
-    model = YOLO(model_path)
-    
-    # Make prediction
-    print(f"Analyzing image: {image_path}")
-    results = model.predict(
-        source=image_path,
-        conf=conf_threshold,
-        save=save_results,
-        project='runs/predict',
-        name='electrical_fault_predictions',
-        exist_ok=True,
-        show_labels=True,
-        show_conf=True,
-        line_width=2
-    )
-    
-    # Display results
-    print("\n" + "-" * 60)
-    print("Detection Results:")
-    print("-" * 60)
-    
-    for result in results:
-        boxes = result.boxes
-        
-        if len(boxes) == 0:
-            print("No faults detected - Image appears normal")
-        else:
-            print(f"\nDetected {len(boxes)} fault(s):\n")
-            
-            for i, box in enumerate(boxes):
-                # Get box info
-                cls = int(box.cls[0])
-                conf = float(box.conf[0])
-                xyxy = box.xyxy[0].tolist()
-                
-                class_name = CLASS_NAMES[cls]
-                
-                print(f"  {i+1}. {class_name}")
-                print(f"     Confidence: {conf:.2%}")
-                print(f"     Location: [{xyxy[0]:.1f}, {xyxy[1]:.1f}, {xyxy[2]:.1f}, {xyxy[3]:.1f}]")
-                print()
-    
-    if save_results:
-        print("-" * 60)
-        print(f"✓ Annotated image saved to: runs/predict/electrical_fault_predictions/")
-    
-    print("=" * 60)
-    
-    return results
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    for res in results:
+        boxes = res.boxes
+        names = getattr(res, "names", None)  # class id -> name
+        img_path = Path(res.path) if getattr(res, "path", None) else None
+        img_name = img_path.stem if img_path else f"image_{int(time.time() * 1000)}"
+        img_json = {
+            "image": {
+                "file_name": img_path.name if img_path else None,
+                "path": str(img_path) if img_path else None,
+                "width": int(res.orig_shape[1]),
+                "height": int(res.orig_shape[0]),
+            },
+            "detections": [],
+            "meta": {
+                "model_names": names,
+                "speed_ms": dict(res.speed) if hasattr(res, "speed") else None
+            },
+        }
+
+        if boxes is not None and len(boxes) > 0:
+            for b in boxes:
+                cls_id = int(b.cls[0]) if b.cls is not None else -1
+                cls_name = names.get(cls_id) if isinstance(names, dict) else None
+                conf = float(b.conf[0]) if b.conf is not None else None
+                xyxy = _to_float_list(b.xyxy[0].tolist())
+                xywh = [
+                    (xyxy[0] + xyxy[2]) / 2.0,
+                    (xyxy[1] + xyxy[3]) / 2.0,
+                    xyxy[2] - xyxy[0],
+                    xyxy[3] - xyxy[1],
+                ]
+                img_json["detections"].append(
+                    {
+                        "class_id": cls_id,
+                        "class_name": cls_name,
+                        "confidence": conf,
+                        "bbox_xyxy": xyxy,
+                        "bbox_xywh": xywh,
+                    }
+                )
+
+        json_path = out_dir / f"{img_name}.json"
+        with open(json_path, "w", encoding="utf-8") as f:
+            json.dump(img_json, f, indent=2)
 
 
-def predict_folder(model_path, folder_path, conf_threshold=0.25):
+def run(weights: str,
+        source: str,
+        conf: float = 0.25,
+        save_img: bool = True,
+        save_json: bool = False,
+        project: str = "runs/predict",
+        name: str = "electrical_fault_predictions",
+        line_width: int = 2):
     """
-    Make predictions on all images in a folder
-    
-    Args:
-        model_path: Path to the trained model (.pt file)
-        folder_path: Path to folder containing images
-        conf_threshold: Confidence threshold for predictions
+    Run inference using Ultralytics YOLO.
     """
-    
     print("=" * 60)
-    print("YOLOv8 Electrical Fault Detection - Batch Prediction")
+    print("YOLOv8 Electrical Fault Detection - Inference")
     print("=" * 60)
-    
-    # Load the trained model
-    print(f"\nLoading model from: {model_path}")
-    model = YOLO(model_path)
-    
-    # Make predictions on all images in folder
-    print(f"Processing all images in: {folder_path}\n")
-    results = model.predict(
-        source=folder_path,
-        conf=conf_threshold,
-        save=True,
-        project='runs/predict',
-        name='electrical_fault_predictions_batch',
-        exist_ok=True,
-        show_labels=True,
-        show_conf=True,
-        line_width=2
-    )
-    
-    print(f"\n✓ Processed {len(results)} images")
-    print(f"✓ Results saved to: runs/predict/electrical_fault_predictions_batch/")
-    print("=" * 60)
-    
-    return results
 
+    weights_path = Path(weights)
+    if not weights_path.exists():
+        print(f"Error: weights not found: {weights_path}")
+        return 1
 
-def main():
-    """Main function with command-line interface"""
-    
-    parser = argparse.ArgumentParser(description='YOLOv8 Electrical Fault Detection Prediction')
-    parser.add_argument('--model', type=str, 
-                       default='runs/train/electrical_fault_detector/weights/best.pt',
-                       help='Path to trained model weights')
-    parser.add_argument('--source', type=str, required=True,
-                       help='Path to image or folder to predict')
-    parser.add_argument('--conf', type=float, default=0.25,
-                       help='Confidence threshold (0-1)')
-    parser.add_argument('--save', action='store_true', default=True,
-                       help='Save annotated images')
-    
-    args = parser.parse_args()
-    
-    # Check if source is file or folder
-    source_path = Path(args.source)
-    
+    source_path = Path(source)
     if not source_path.exists():
-        print(f"❌ Error: {args.source} does not exist!")
-        return
-    
-    if source_path.is_file():
-        # Single image prediction
-        predict_image(args.model, args.source, args.conf, args.save)
-    elif source_path.is_dir():
-        # Batch prediction on folder
-        predict_folder(args.model, args.source, args.conf)
+        print(f"Error: source not found: {source_path}")
+        return 1
+
+    print(f"\nLoading model: {weights_path}")
+    model = YOLO(str(weights_path))
+
+    print(f"Running on source: {source_path}")
+    results = model.predict(
+        source=str(source_path),
+        conf=conf,
+        save=save_img,
+        project=project,
+        name=name,
+        exist_ok=True,
+        show_labels=True,
+        show_conf=True,
+        line_width=line_width
+    )
+
+    # Determine run output directory
+    if results and hasattr(results[0], "save_dir") and results[0].save_dir:
+        run_dir = Path(results[0].save_dir)
     else:
-        print(f" Error: {args.source} is not a valid file or folder!")
+        run_dir = Path(project) / name
+
+    if save_json:
+        json_out = run_dir / "json"
+        print(f"Writing JSON metadata to: {json_out}")
+        _export_json(results, json_out)
+
+    # Print a short text summary
+    total_imgs = len(results)
+    total_boxes = sum(int(len(r.boxes)) for r in results)
+    print("\n" + "-" * 60)
+    print("Summary")
+    print("-" * 60)
+    print(f"Images processed : {total_imgs}")
+    print(f"Total detections : {total_boxes}")
+    print(f"Run directory    : {run_dir}")
+    if save_img:
+        print("Saved annotated images under the run directory.")
+    if save_json:
+        print("Saved per-image JSON files under run_directory/json/")
+    print("=" * 60)
+    return 0
 
 
-if __name__ == '__main__':
-    main()
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="YOLOv8 Electrical Fault Detection Prediction"
+    )
+    parser.add_argument(
+        "--weights",
+        type=str,
+        required=True,
+        help="Path to trained weights .pt"
+    )
+    parser.add_argument(
+        "--source",
+        type=str,
+        required=True,
+        help="Path to an image file or a folder"
+    )
+    parser.add_argument(
+        "--conf",
+        type=float,
+        default=0.25,
+        help="Confidence threshold (0-1)"
+    )
+    parser.add_argument(
+        "--save-img",
+        action="store_true",
+        help="Save annotated images"
+    )
+    parser.add_argument(
+        "--save-json",
+        action="store_true",
+        help="Export per-image JSON detection metadata"
+    )
+    parser.add_argument(
+        "--project",
+        type=str,
+        default="runs/predict",
+        help="Root output directory"
+    )
+    parser.add_argument(
+        "--name",
+        type=str,
+        default="electrical_fault_predictions",
+        help="Run name (subfolder under project)"
+    )
+    parser.add_argument(
+        "--line-width",
+        type=int,
+        default=2,
+        help="Bounding box line width on saved images"
+    )
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    exit_code = run(
+        weights=args.weights,
+        source=args.source,
+        conf=args.conf,
+        save_img=args.save_img,
+        save_json=args.save_json,
+        project=args.project,
+        name=args.name,
+        line_width=args.line_width
+    )
+    raise SystemExit(exit_code)

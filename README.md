@@ -89,16 +89,10 @@ Initial validation results show approximately **84% overall performance** (a mix
 
 You can train the YOLOv8 model using either the Ultralytics CLI or our custom training script.
 
-**Using Ultralytics CLI (single line):**
-
-```bash
-yolo detect train model=yolov8n.pt data=configs/thermal.yaml imgsz=640 epochs=100 batch=16
-```
-
 **Using our script:**
 
 ```bash
-python scripts/train_yolo.py --cfg configs/thermal.yaml --epochs 100 --batch 16 --imgsz 640
+python model\train.py
 ```
 
 ### Inference
@@ -106,16 +100,8 @@ python scripts/train_yolo.py --cfg configs/thermal.yaml --epochs 100 --batch 16 
 Run inference on a single image or a folder of images to get detections. This will save images with bounding box overlays and export per-image JSON detection metadata.
 
 ```bash
-python scripts/infer_yolo.py \
-  --weights weights/yolov8n_thermal.pt \
-  --source data/images/val \
+python model\predict.py `
+  --weights weights\yolov8n_thermal.pt `
+  --source data\images\val `
   --save-json --save-img
-```
-s
-### Baseline vs Current Comparison
-
-This script compares pairs of images (e.g., a baseline thermal image against a current one) to identify changes in fault status. It requires a CSV file mapping baseline and current image paths.
-
-```bash
-python scripts/compare_pairs.py --pairs pairs.csv --out out/pairs_report.json
 ```
